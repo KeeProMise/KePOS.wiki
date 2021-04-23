@@ -174,7 +174,7 @@ After the function is executed, the driver will be registered in the **deviceTab
 
 ## 4.Detailed code
 
-[github]([github.com](https://github.com/KeeProMise/KePOS/blob/master/kernel/device.c))
+[github](https://github.com/KeeProMise/KePOS/blob/master/kernel/device.c)
 
 
 
