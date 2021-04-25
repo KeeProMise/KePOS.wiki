@@ -123,6 +123,31 @@ When the instruction is 64-bit, it is a variant of the ret instruction. Because 
 
 #### 3.Summary
 
+If you link the callq instruction of the caller's mian function with the retq instruction of the callee's add function, as follows:
+
+```asm
+00000000000000b5 <main>: ;main函数机器码和对应的汇编代码（64位）
+; 地址   机器码                   汇编代码
+  b9:	48 83 ec 10          	sub    $0x10,%rsp  ;将rsp栈指针赋予新值newRsp，相当于初始化了一个新栈newStack
+  ;...........
+  d5:	48 b8 9a 00 00 00 00 	mov    $0x9a,%rax
+  dc:	00 00 00  
+  df:	ff d0                	callq  *%rax	   ;将mian函数下一条指令地址（0xel）压到新栈newStack，然后跳转到（0x9a）执行
+  e1:	89 45 f8             	mov    %eax,-0x8(%rbp)	
+  ;...........
+  e4:	c9                   	leaveq             ;mian函数执行完成后，恢复到main函数入口时的栈环境，同时销毁了newStack（rsp = rbp）
+  ;...........   
+000000000000009a <add>: ;add函数机器码和对应的汇编代码（64位）
+; 地址   机器码                   汇编代码
+  9a:	55                   	push   %rbp        ;将mian函数的rbp保存到新栈newStack
+  9b:	48 89 e5             	mov    %rsp,%rbp   ;让rbp指向新栈newStack栈顶
+  ;........................
+  b3:	c9                   	leaveq             ;add业务代码执行完成，恢复到入口时的新栈newStack环境，此时新栈newStack中只保存了（0xel），即main下一条指令地址
+  b4:	c3                   	retq               ;弹出0xel,并跳转到（0xel）执行，，此时新栈newStack无数据，但是rsp仍然等于newRsp，即栈还未销毁。
+```
+
+[![cxmYSU.gif](https://z3.ax1x.com/2021/04/25/cxmYSU.gif)](https://imgtu.com/i/cxmYSU)
+
 Through the combination of rbp and rsp, at the entry of the function, two instructions are used, and a stack structure is used for each function to save the local variables defined in the function or the input parameters of the function. After the entry is executed, rbp represents the stack of the current function. At the end, push (rbp-x) to the stack; when the function exits, the stack environment is restored to the stack environment when the function was just jumped to (the first code of the function has not been executed). That is, when function b is called, a new stack environment is generated to save the parameters and local variables of the function. When function b returns after execution, the stack environment will be restored to before the call, so as not to affect the correct execution of the original function . 
 
 Use registers as the method of passing function parameters. The function caller places the first 6 integer parameters in the general registers RDI, RSI, RDX, RCX, R8 and R9 in order from left to right; at the same time, registers XMM0~XMM7 are used to store floating-point variables, while RAX Registers are used to save the return value of the function. All the parameters of the function and local variables will be saved to the stack of the function. Therefore, after the parameters are saved to the stack, these registers can be used at will, because for variables and parameters The assignment of will be done directly through the stack. 
