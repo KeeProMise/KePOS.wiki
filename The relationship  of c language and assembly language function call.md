@@ -113,6 +113,37 @@ callq  *%rax            ;调用add函数（将下一条指令地址压栈，然�
 mov    %eax,-0x8(%rbp)  ;将返回值赋值给i，（rbp-0x8）位置代表变量i
 ```
 
+When changing the input parameters of the add function to a float variable and an int variable:
+
+```c
+int add(float a,int b){
+
+    int c = a+b;
+
+    return c;
+
+}
+```
+
+View the disassembled assembly code:
+
+```asm
+0000000000000027 <add>:
+  27:	55                   	push   %rbp
+  28:	48 89 e5             	mov    %rsp,%rbp
+  2b:	f3 0f 11 45 ec       	movss  %xmm0,-0x14(%rbp)
+  30:	89 7d e8             	mov    %edi,-0x18(%rbp)
+  33:	f3 0f 2a 45 e8       	cvtsi2ssl -0x18(%rbp),%xmm0
+  38:	f3 0f 58 45 ec       	addss  -0x14(%rbp),%xmm0
+  3d:	f3 0f 2c c0          	cvttss2si %xmm0,%eax
+  41:	89 45 fc             	mov    %eax,-0x4(%rbp)
+  44:	8b 45 fc             	mov    -0x4(%rbp),%eax
+  47:	c9                   	leaveq 
+  48:	c3                   	retq   
+```
+
+It can be found that the function will get the input float parameter from the xmm0 register.
+
 When the add function and the mian function return, the following instructions are used: 
 
 ```asm
@@ -128,12 +159,12 @@ If you link the callq instruction of the caller's mian function with the retq in
 ```asm
 00000000000000b5 <main>: ;main函数机器码和对应的汇编代码（64位）
 ; 地址   机器码                   汇编代码
-  b9:	48 83 ec 10          	sub    $0x10,%rsp  ;将rsp栈指针赋予新值newRsp，相当于初始化了一个新栈newStack
+  b9:	48 83 ec 10          	sub    $0x10,%rsp  ;将rsp栈指针赋予新值newRsp，相当于初始化了一个空栈newStack
   ;...........
   d5:	48 b8 9a 00 00 00 00 	mov    $0x9a,%rax
   dc:	00 00 00  
-  df:	ff d0                	callq  *%rax	   ;将mian函数下一条指令地址（0xel）压到新栈newStack，然后跳转到（0x9a）执行
-  e1:	89 45 f8             	mov    %eax,-0x8(%rbp)	
+  df:	ff d0                	callq  *%rax	   ;将mian函数下一条指令地址（0xel）压到栈newStack，然后跳转到（0x9a）执行
+  e1:	89 45 f8             	mov    %eax,-0x8(%rbp)	;add函数retq执行后，跳回到该指令继续执行main函数。
   ;...........
   e4:	c9                   	leaveq             ;mian函数执行完成后，恢复到main函数入口时的栈环境，同时销毁了newStack（rsp = rbp）
   ;...........   
@@ -143,14 +174,16 @@ If you link the callq instruction of the caller's mian function with the retq in
   9b:	48 89 e5             	mov    %rsp,%rbp   ;让rbp指向新栈newStack栈顶
   ;........................
   b3:	c9                   	leaveq             ;add业务代码执行完成，恢复到入口时的新栈newStack环境，此时新栈newStack中只保存了（0xel），即main下一条指令地址
-  b4:	c3                   	retq               ;弹出0xel,并跳转到（0xel）执行，，此时新栈newStack无数据，但是rsp仍然等于newRsp，即栈还未销毁。
+  b4:	c3                   	retq               ;弹出0xel,并跳转到（0xel）执行，此时rsp=newRsp，恢复栈环境到mian函数未执行Call时。
 ```
 
 [![cxmYSU.gif](https://z3.ax1x.com/2021/04/25/cxmYSU.gif)](https://imgtu.com/i/cxmYSU)
 
-Through the combination of rbp and rsp, at the entry of the function, two instructions are used, and a stack structure is used for each function to save the local variables defined in the function or the input parameters of the function. After the entry is executed, rbp represents the stack of the current function. At the end, push (rbp-x) to the stack; when the function exits, the stack environment is restored to the stack environment when the function was just jumped to (the first code of the function has not been executed). That is, when function b is called, a new stack environment is generated to save the parameters and local variables of the function. When function b returns after execution, the stack environment will be restored to before the call, so as not to affect the correct execution of the original function . 
+When a **C language function X** is executed, **before the first instruction** of the function **X** is executed, a **stack** will be initialized, **(rsp minus the address of a stack unit)**  is the **stack base address** of the current function **X**—one stack unit is subtracted, because when function X exits (ret), an additional stack unit number will be popped from the stack as the return address, because ret The instruction is also executed in the current function X, so the stack base address of function X should be **(rsp minus the address of a stack unit) before the first instruction executed by function X**.
 
-Use registers as the method of passing function parameters. The function caller places the first 6 integer parameters in the general registers RDI, RSI, RDX, RCX, R8 and R9 in order from left to right; at the same time, registers XMM0~XMM7 are used to store floating-point variables, while RAX Registers are used to save the return value of the function. All the parameters of the function and local variables will be saved to the stack of the function. Therefore, after the parameters are saved to the stack, these registers can be used at will, because for variables and parameters The assignment of will be done directly through the stack. 
+**The bottom of the stack** saves the return address of the **function** (that is, after the execution of function X, which address should be returned to execute the instruction) and the rbp value at the entry of function X, and then save function X will use it **Local variables and function parameters**. The function caller places the first 6 integer parameters in the general registers RDI, RSI, RDX, RCX, R8 and R9 in order from left to right; at the same time, registers XMM0~XMM7 are used to store floating-point variables, while RAX Registers are used to save the return value of the function. All the parameters and local variables of the function will be saved to the stack of the function. Therefore, after the parameters are saved to the stack, these registers can be used at will, because The assignment of variables and parameters will be done directly through the **stack**.
+
+When **function X ends** and returns, current rsp will point to the stack base address of function X.
 
 ## 3.Reference 
 
